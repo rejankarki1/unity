@@ -1,0 +1,254 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+using TMPro;
+
+namespace MetaQuestWindowRetrofit
+{
+    public class ARAppFlowManager : MonoBehaviour
+    {
+        [Header("UI Panels (Storyboard Hierarchy)")]
+        [Tooltip("Slide 1: Welcome Screen")]
+        public GameObject welcomePanel;
+        
+        [Tooltip("Slide 2: Location Confirmation Screen")]
+        public GameObject locationPanel;
+        
+        [Tooltip("Slide 3: Look at Target Window Prompt")]
+        public GameObject scanInstructionPanel;
+        
+        [Tooltip("Slide 4: Controller 2-Point Selection UI")]
+        public GameObject measurementPanel;
+        
+        [Tooltip("Slide 5: U-Value Input Screen")]
+        public GameObject uValueInputPanel;
+        
+        [Tooltip("Slide 6: Current Energy Cost Breakdown")]
+        public GameObject currentAnalysisPanel;
+        
+        [Tooltip("Slide 7: Retrofit Options Category Screen")]
+        public GameObject retrofitCategoryPanel;
+        
+        [Tooltip("Slides 8 & 9: Retrofit Upgrade Selection Carousel")]
+        public GameObject retrofitSelectPanel;
+        
+        [Tooltip("Slide 10: Retrofitted Energy Cost Breakdown")]
+        public GameObject retrofittedAnalysisPanel;
+        
+        [Tooltip("Slide 11: Side-by-Side Comparison Matrix Screen")]
+        public GameObject comparisonPanel;
+
+        [Header("Location Inputs (Slide 2)")]
+        public TMP_InputField zipCodeInput;
+
+        [Header("U-Value Inputs (Slide 5)")]
+        public TMP_InputField uValueInput;
+
+        [Header("Current Analysis UI Texts (Slide 6)")]
+        public TextMeshProUGUI currentPerHourText;
+        public TextMeshProUGUI currentPerDayText;
+        public TextMeshProUGUI currentPerMonthText;
+
+        [Header("Retrofit Selection UI Elements (Slides 8 & 9)")]
+        public TextMeshProUGUI retrofitTitleText;
+        public TextMeshProUGUI retrofitSpecsText;
+        public Image retrofitImageDisplay;
+        public List<RetrofitOption> availableOptions = new List<RetrofitOption>();
+        private int currentOptionIndex = 0;
+
+        [Header("Retrofitted Analysis UI Texts (Slide 10)")]
+        public TextMeshProUGUI retroPerHourText;
+        public TextMeshProUGUI retroPerDayText;
+        public TextMeshProUGUI retroPerMonthText;
+
+        [Header("Comparison Matrix UI Texts (Slide 11)")]
+        public TextMeshProUGUI compCurrentHour;
+        public TextMeshProUGUI compRetroHour;
+        public TextMeshProUGUI compCurrentDay;
+        public TextMeshProUGUI compRetroDay;
+        public TextMeshProUGUI compCurrentMonth;
+        public TextMeshProUGUI compRetroMonth;
+
+        // Data containers
+        private WindowData activeWindow = new WindowData();
+        private EnergyCostReport currentReport;
+        private EnergyCostReport retrofittedReport;
+
+        private List<GameObject> panels;
+
+        private void Awake()
+        {
+            // Register all panels into a unified controller list
+            panels = new List<GameObject>
+            {
+                welcomePanel,
+                locationPanel,
+                scanInstructionPanel,
+                measurementPanel,
+                uValueInputPanel,
+                currentAnalysisPanel,
+                retrofitCategoryPanel,
+                retrofitSelectPanel,
+                retrofittedAnalysisPanel,
+                comparisonPanel
+            };
+        }
+
+        private void Start()
+        {
+            // Set initial screen state to Welcome
+            ShowPanel(welcomePanel);
+            
+            // Populate fallback retrofit options if empty
+            if (availableOptions == null || availableOptions.Count == 0)
+            {
+                PopulateDefaultRetrofitOptions();
+            }
+            
+            UpdateRetrofitCardUI();
+        }
+
+        /// <summary>
+        /// Hides all UI panels and turns on the target panel.
+        /// </summary>
+        public void ShowPanel(GameObject targetPanel)
+        {
+            foreach (GameObject panel in panels)
+            {
+                if (panel != null)
+                {
+                    panel.SetActive(panel == targetPanel);
+                }
+            }
+        }
+
+        // --- Slide 2: Location Action ---
+        public void OnLocationConfirmed(bool isDefaultLocation)
+        {
+            if (!isDefaultLocation && zipCodeInput != null && !string.IsNullOrEmpty(zipCodeInput.text))
+            {
+                activeWindow.locationZip = zipCodeInput.text;
+            }
+            ShowPanel(scanInstructionPanel);
+        }
+
+        // --- Slide 4: Controller Measurement Integration ---
+        public void SetWindowDimensions(float widthInches, float heightInches)
+        {
+            activeWindow.widthInInches = widthInches;
+            activeWindow.heightInInches = heightInches;
+        }
+
+        // --- Slide 5 & 6: Submit U-Value and Calculate Current Cost ---
+        public void SubmitUValueAndCalculate()
+        {
+            if (uValueInput != null && !string.IsNullOrEmpty(uValueInput.text) && float.TryParse(uValueInput.text, out float inputVal))
+            {
+                activeWindow.uValue = inputVal;
+            }
+            else
+            {
+                activeWindow.uValue = 0.48f; // Standard IECC maximum U-value fallback
+            }
+
+            currentReport = CalculateEnergyCost(activeWindow.uValue, activeWindow.widthInInches, activeWindow.heightInInches);
+
+            if (currentPerHourText) currentPerHourText.text = $"Energy cost per hour: ${currentReport.costPerHour:F2}";
+            if (currentPerDayText) currentPerDayText.text = $"Energy cost per day: ${currentReport.costPerDay:F2}";
+            if (currentPerMonthText) currentPerMonthText.text = $"Energy cost per month: ${currentReport.costPerMonth:F2}";
+
+            ShowPanel(currentAnalysisPanel);
+        }
+
+        // --- Slides 8 & 9: Carousel Navigation ---
+        public void OnNextRetrofitOption()
+        {
+            if (availableOptions.Count == 0) return;
+            currentOptionIndex = (currentOptionIndex + 1) % availableOptions.Count;
+            UpdateRetrofitCardUI();
+        }
+
+        public void OnPreviousRetrofitOption()
+        {
+            if (availableOptions.Count == 0) return;
+            currentOptionIndex--;
+            if (currentOptionIndex < 0) currentOptionIndex = availableOptions.Count - 1;
+            UpdateRetrofitCardUI();
+        }
+
+        private void UpdateRetrofitCardUI()
+        {
+            if (availableOptions.Count == 0) return;
+
+            RetrofitOption option = availableOptions[currentOptionIndex];
+            if (retrofitTitleText != null) retrofitTitleText.text = option.title;
+            if (retrofitSpecsText != null) retrofitSpecsText.text = $"Size: {option.dimensions}\nU-Value: {option.uValue}";
+            if (retrofitImageDisplay != null && option.optionImage != null) retrofitImageDisplay.sprite = option.optionImage;
+        }
+
+        // --- Slide 10: Retrofit Cost Calculation ---
+        public void SelectRetrofitAndCalculate()
+        {
+            RetrofitOption selectedOption = availableOptions[currentOptionIndex];
+            retrofittedReport = CalculateEnergyCost(selectedOption.uValue, activeWindow.widthInInches, activeWindow.heightInInches);
+
+            if (retroPerHourText) retroPerHourText.text = $"Energy cost per hour: ${retrofittedReport.costPerHour:F2}";
+            if (retroPerDayText) retroPerDayText.text = $"Energy cost per day: ${retrofittedReport.costPerDay:F2}";
+            if (retroPerMonthText) retroPerMonthText.text = $"Energy cost per month: ${retrofittedReport.costPerMonth:F2}";
+
+            ShowPanel(retrofittedAnalysisPanel);
+        }
+
+        // --- Slide 11: Comparison Matrix Rendering ---
+        public void ShowComparisonMatrix()
+        {
+            if (compCurrentHour) compCurrentHour.text = $"${currentReport.costPerHour:F2}";
+            if (compRetroHour) compRetroHour.text = $"${retrofittedReport.costPerHour:F2}";
+
+            if (compCurrentDay) compCurrentDay.text = $"${currentReport.costPerDay:F2}";
+            if (compRetroDay) compRetroDay.text = $"${retrofittedReport.costPerDay:F2}";
+
+            if (compCurrentMonth) compCurrentMonth.text = $"${currentReport.costPerMonth:F2}";
+            if (compRetroMonth) compRetroMonth.text = $"${retrofittedReport.costPerMonth:F2}";
+
+            ShowPanel(comparisonPanel);
+        }
+
+        // --- Utility Formula: Calculates Heat Loss & Monetary Impact ---
+        private EnergyCostReport CalculateEnergyCost(float uVal, float widthInches, float heightInches)
+        {
+            float areaSqFt = (widthInches * heightInches) / 144.0f;
+            if (areaSqFt <= 0) areaSqFt = 14.5f; // Standard default window size fallback
+
+            // Formula based on heat transfer coefficient rate (Q = U * A * DeltaT)
+            float hourlyCost = uVal * areaSqFt * 0.12f; 
+            float dailyCost = hourlyCost * 24.0f;
+            float monthlyCost = dailyCost * 30.0f;
+
+            return new EnergyCostReport
+            {
+                costPerHour = hourlyCost,
+                costPerDay = dailyCost,
+                costPerMonth = monthlyCost
+            };
+        }
+
+        // Fallback options matching slides 8 & 9
+        private void PopulateDefaultRetrofitOptions()
+        {
+            availableOptions.Add(new RetrofitOption
+            {
+                title = "Thermally Broken Single Hung Window",
+                dimensions = "35.25 in. x 59.25 in.",
+                uValue = 0.40f
+            });
+
+            availableOptions.Add(new RetrofitOption
+            {
+                title = "White Cordless Room Darkening Blinds",
+                dimensions = "35 in. x 64 in.",
+                uValue = 0.25f
+            });
+        }
+    }
+}
